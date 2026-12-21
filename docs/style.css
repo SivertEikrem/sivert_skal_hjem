@@ -621,6 +621,27 @@ button.navlink { border: 0; background: none; font: inherit; font-weight: 500; c
   color: var(--on-accent);
 }
 
+/* Varselvalg: Telegram og e-post side om side */
+.channels-intro { display: grid; gap: 0.35rem; }
+.channels { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.channels:has(> [hidden]) { grid-template-columns: 1fr; }
+.channel { align-content: start; }
+.channel h3 { display: flex; align-items: center; gap: 0.6rem; }
+.channel-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.25rem; min-height: 1.5rem; }
+
+.tag {
+  padding: 0.15rem 0.5rem;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent-strong);
+  font: 600 0.8rem/1.4 var(--font-body);
+}
+
+.code-form { display: flex; align-items: end; gap: 0.75rem; width: 100%; }
+.code-input { max-width: 10rem; font-variant-numeric: tabular-nums; letter-spacing: 0.12em; }
+
+@media (max-width: 720px) { .channels { grid-template-columns: 1fr; } }
+
 /* Bryter */
 .switch {
   display: inline-flex;

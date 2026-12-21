@@ -7,6 +7,7 @@ let trips = [];
 let tipCities = [];
 let cityData = { cities: [], resolve: () => null };
 let linkPoll = null;
+let emailAlerts = null; // fra email.js
 let selectedCity = null;
 const map = createRouteMap($("map-fig"), {
   onCityClick: (city) => {
@@ -34,6 +35,8 @@ const map = createRouteMap($("map-fig"), {
     trips = t;
     cityData = c;
     tipCities = tc;
+    emailAlerts = window.EmailAlerts?.createEmailAlerts(sb, user) ?? null;
+    await emailAlerts?.load();
   } catch (err) {
     console.error(err);
     document.body.append(el("p", { class: "page notice error" }, "Klarte ikke å hente data. Last siden på nytt."));
@@ -44,12 +47,12 @@ const map = createRouteMap($("map-fig"), {
   ["from", "to", "tip-city"].forEach((id) => citySuggest($(id), cityNames));
   $("date-from").min = todayOslo();
   $("date-to").min = todayOslo();
-  renderTelegram();
-  renderWatches();
+  channelsChanged();
   renderTips();
   renderSettings();
   $("account-email").textContent = user.email ?? "";
   $("page").hidden = false;
+  if (location.hash === "#epost") $("epost").scrollIntoView({ block: "center" }); // lenken nederst i e-postene
   renderFreshness($("routes-updated"), await loadLastCheck());
 
   // Hold turene oppdatert
@@ -163,34 +166,58 @@ async function refreshTrips() {
   }
 }
 
+// ------------------------------------------------------------ varselvalg
+
+const channelsOn = () => ({ telegram: !!profile.telegram_chat_id, email: !!emailAlerts?.state.enabled });
+
+// Valgene står øverst til minst ett er på. Da flyttes de ned til innstillingene.
+function placeChannels() {
+  const on = channelsOn();
+  const any = on.telegram || on.email;
+  const home = any ? $("channels-settings") : $("channels-top");
+  if ($("channels").parentElement !== home) home.append($("channels"));
+  $("channels-top").hidden = any;
+  $("channels-settings").hidden = !any;
+}
+
+function channelsChanged(message = "") {
+  $("channels-done").textContent = message;
+  $("channels-done").hidden = !message;
+  renderTelegram();
+  renderEmail();
+  placeChannels();
+  renderWatches();
+}
+
+function setStatus(id, on, text) {
+  $(id).textContent = text;
+  $(id).className = on ? "status on" : "status";
+}
+
+const button = (text, onclick, cls = "btn") => el("button", { class: cls, type: "button", onclick }, text);
+
 // ------------------------------------------------------------ Telegram
 
 function renderTelegram() {
   const connected = !!profile.telegram_chat_id;
-  $("tg-section").hidden = connected;
-  $("tg-small").hidden = !connected;
-
+  setStatus("tg-status", connected, connected ? "På" : "Av");
   if (connected) {
-    $("tg-small-status").textContent = profile.telegram_username
-      ? `Koblet til Telegram som @${profile.telegram_username}`
-      : "Koblet til Telegram";
+    $("tg-text").textContent = profile.telegram_username
+      ? `Koblet til som @${profile.telegram_username}. Varslene kommer med en gang.`
+      : "Koblet til. Varslene kommer med en gang.";
+    $("tg-actions").replaceChildren(button("Koble fra", unlinkTelegram, "link-btn subtle"));
     return;
   }
-
-  $("tg-status").textContent = "Ikke koblet til";
-  $("tg-status").className = "status";
-  $("tg-text").textContent =
-    "Koble til Telegram for å få varsel på mobilen i det en bil blir ledig. Du trenger Telegram-appen.";
-  $("tg-actions").replaceChildren(el("button", { class: "btn", type: "button", onclick: startLink }, "Koble til Telegram"));
+  $("tg-text").textContent = "Melding på mobilen i det en bil blir ledig. Du trenger Telegram-appen.";
+  $("tg-actions").replaceChildren(button("Koble til Telegram", startLink));
 }
 
-$("tg-unlink").addEventListener("click", async () => {
+async function unlinkTelegram() {
   const { error } = await sb.rpc("unlink_telegram");
   if (error) return alert("Klarte ikke å koble fra. Prøv igjen.");
   profile = await loadProfile();
-  renderTelegram();
-  renderWatches();
-});
+  channelsChanged();
+}
 
 async function startLink(e) {
   const btn = e.currentTarget;
@@ -224,11 +251,114 @@ async function startLink(e) {
       if (p.telegram_chat_id) {
         clearInterval(linkPoll);
         profile = p;
-        renderTelegram();
-        renderWatches();
+        channelsChanged("Telegram er koblet til. Du finner valget igjen under Varselinnstillinger.");
       }
     } catch (_) {}
   }, 3000);
+}
+
+// ------------------------------------------------------------ e-post
+
+let emailStep = "start"; // eller "code", mens vi venter på koden
+
+function emailError(text = "") {
+  $("email-msg").textContent = text;
+  $("email-msg").hidden = !text;
+}
+
+function renderEmail() {
+  const { available, enabled } = emailAlerts?.state ?? {};
+  $("epost").hidden = !available;
+  if (!available) return;
+  setStatus("email-status", enabled, enabled ? "På" : "Av");
+
+  if (enabled) {
+    $("email-text").textContent =
+      `Sendes til ${user.email}. Du får høyst én e-post hver halvtime og ti i døgnet. Flere biler samles i samme e-post.`;
+    $("email-actions").replaceChildren(button("Slå av", turnOffEmail, "link-btn subtle"));
+    return;
+  }
+
+  if (emailStep === "code") {
+    $("email-text").textContent =
+      `Vi har sendt en kode til ${user.email}. Finner du den ikke, sjekk søppelposten.`;
+    const input = el("input", {
+      class: "input code-input",
+      id: "email-code",
+      inputmode: "numeric",
+      autocomplete: "one-time-code",
+      maxlength: "7",
+      placeholder: "123456",
+    });
+    $("email-actions").replaceChildren(
+      el(
+        "form",
+        { class: "code-form", novalidate: true, onsubmit: confirmEmailCode },
+        el("div", { class: "field" }, el("label", { for: "email-code" }, "Kode"), input),
+        el("button", { class: "btn", type: "submit" }, "Bekreft"),
+      ),
+      button("Send ny kode", requestEmailCode, "link-btn"),
+      button("Avbryt", () => {
+        emailStep = "start";
+        emailError();
+        renderEmail();
+      }, "link-btn subtle"),
+    );
+    return;
+  }
+
+  $("email-text").textContent =
+    `Du trenger ingen app. Kommer til ${user.email}. Bilene forsvinner fort, så følg med i innboksen.`;
+  $("email-actions").replaceChildren(button("Få varsler på e-post", turnOnEmail, "btn btn-quiet"));
+}
+
+const emailOnText = () => `E-postvarsler er slått på for ${user.email}. Du finner valget igjen under Varselinnstillinger.`;
+
+async function turnOnEmail(e) {
+  // Er adressen bekreftet før, trengs ingen ny kode
+  if (!emailAlerts.state.verified) return requestEmailCode(e);
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const res = await emailAlerts.setEnabled(true);
+  btn.disabled = false;
+  emailError(res.text);
+  if (res.ok) channelsChanged(emailOnText());
+}
+
+async function requestEmailCode(e) {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  emailError();
+  const res = await emailAlerts.sendCode();
+  btn.disabled = false;
+  // «vent» betyr at en kode allerede er på vei, så da skal feltet også vises
+  if (res.ok || res.status === "vent") {
+    emailStep = "code";
+    renderEmail();
+    $("email-code").focus();
+  }
+  emailError(res.text);
+}
+
+async function confirmEmailCode(e) {
+  e.preventDefault();
+  const btn = e.currentTarget.querySelector("button");
+  btn.disabled = true;
+  const res = await emailAlerts.confirm($("email-code").value);
+  btn.disabled = false;
+  emailError(res.text);
+  if (!res.ok) return $("email-code").select();
+  emailStep = "start";
+  channelsChanged(emailOnText());
+}
+
+async function turnOffEmail(e) {
+  const btn = e.currentTarget;
+  btn.disabled = true;
+  const res = await emailAlerts.setEnabled(false);
+  btn.disabled = false;
+  emailError(res.text);
+  if (res.ok) channelsChanged();
 }
 
 // ------------------------------------------------------------ ruter
@@ -327,9 +457,11 @@ function renderWatches() {
       const count = matches.length === 1 ? "1 ledig" : `${matches.length} ledige`;
 
       const when = w.date_from || w.date_to ? "i denne perioden" : "akkurat nå";
-      const empty = profile.telegram_chat_id
-        ? `Ingen ledige biler ${when}. Du får melding på Telegram når det dukker opp en.`
-        : `Ingen ledige biler ${when}. Koble til Telegram for å få melding når det dukker opp en.`;
+      const on = channelsOn();
+      const where = [on.telegram && "på Telegram", on.email && "på e-post"].filter(Boolean).join(" og ");
+      const empty = where
+        ? `Ingen ledige biler ${when}. Du får varsel ${where} når det dukker opp en.`
+        : `Ingen ledige biler ${when}. Velg hvordan du vil ha varsler øverst på siden, så sier vi fra når det dukker opp en.`;
 
       return el(
         "article",

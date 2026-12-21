@@ -30,17 +30,33 @@
   </header>
 
   <main class="page" id="page" hidden>
-    <!-- Telegram (vises bare til kontoen er koblet til) -->
-    <section class="section" id="tg-section" aria-labelledby="tg-title" hidden>
-      <div class="panel" id="tg-panel">
-        <div class="panel-row">
-          <h2 id="tg-title">Varsler på Telegram</h2>
-          <span class="status" id="tg-status"></span>
+    <!-- Varselvalg. Ligger øverst til minst ett er på, og flyttes så ned til innstillingene (app.js) -->
+    <section class="section" id="channels-top" aria-labelledby="channels-title" hidden>
+      <div class="channels-intro">
+        <h2 id="channels-title">Hvordan vil du ha varsler?</h2>
+        <p class="muted">Velg minst én, så sier vi fra når det dukker opp en bil på rutene dine.</p>
+      </div>
+      <div class="channels" id="channels">
+        <div class="panel channel">
+          <div class="panel-row">
+            <h3>Telegram <span class="tag">Anbefalt</span></h3>
+            <span class="status" id="tg-status"></span>
+          </div>
+          <p class="muted" id="tg-text"></p>
+          <div class="channel-actions" id="tg-actions"></div>
         </div>
-        <p class="muted" id="tg-text"></p>
-        <div class="panel-row" id="tg-actions"></div>
+        <div class="panel channel" id="epost" hidden>
+          <div class="panel-row">
+            <h3>E-post</h3>
+            <span class="status" id="email-status"></span>
+          </div>
+          <p class="muted" id="email-text"></p>
+          <div class="channel-actions" id="email-actions"></div>
+          <div id="email-msg" class="notice error" hidden role="status"></div>
+        </div>
       </div>
     </section>
+    <div id="channels-done" class="notice ok" hidden role="status"></div>
 
     <!-- Ruter -->
     <section class="section" aria-labelledby="routes-title">
@@ -108,11 +124,8 @@
     <!-- Innstillinger -->
     <section class="section" aria-labelledby="settings-title">
       <h2 id="settings-title">Varselinnstillinger</h2>
+      <div id="channels-settings" hidden></div>
       <div class="panel">
-        <div class="panel-row" id="tg-small" hidden>
-          <span class="status on" id="tg-small-status"></span>
-          <button type="button" class="link-btn subtle" id="tg-unlink">Koble fra Telegram</button>
-        </div>
         <div class="panel-row">
           <label class="switch">
             <input type="checkbox" id="notify-toggle">
@@ -126,7 +139,7 @@
           <h3>Daglig oversikt</h3>
           <span class="saved" id="hours-saved" hidden>Lagret</span>
         </div>
-        <p class="muted">Velg klokkeslett for en melding med alle ledige biler på rutene dine, også de du allerede har fått varsel om.</p>
+        <p class="muted">Velg klokkeslett for en melding med alle ledige biler på rutene dine, også de du allerede har fått varsel om. Sendes bare på Telegram.</p>
         <div class="hours" id="hours" role="group" aria-label="Klokkeslett for daglig oversikt"></div>
       </div>
       <div class="panel">
@@ -160,7 +173,7 @@
           <button type="button" class="link-btn subtle" id="delete-start">Slett kontoen min</button>
         </div>
         <div class="form" id="delete-confirm" hidden>
-          <p>Dette sletter kontoen din, rutene du følger og koblingen til Telegram. Det kan ikke angres.</p>
+          <p>Dette sletter kontoen din, rutene du følger og varslene dine. Det kan ikke angres.</p>
           <div class="button-row">
             <button type="button" class="btn btn-danger" id="delete-yes">Ja, slett alt</button>
             <button type="button" class="btn btn-quiet" id="delete-no">Avbryt</button>
@@ -181,6 +194,7 @@
   <script src="common.js"></script>
   <script src="norway-map.js"></script>
   <script src="map.js"></script>
+  <script src="email.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
