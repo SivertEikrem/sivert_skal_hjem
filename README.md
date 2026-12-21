@@ -1,6 +1,6 @@
 # Sivert skal hjem
 
-Varsler på Telegram når det dukker opp en gratis returbil på rutene du følger.
+Varsler på Telegram eller e-post når det dukker opp en gratis returbil på rutene du følger.
 Nettsiden ligger på [sivertskalhjem.no](https://sivertskalhjem.no).
 
 Et privat hobbyprosjekt. Ikke tilknyttet noe utleieselskap.
@@ -46,6 +46,9 @@ supabase/
   schema.sql               grunnoppsettet
   002_…sql – 007_…sql      senere endringer, kjøres i rekkefølge
   functions/<navn>/index.ts   én fil per Edge Function
+  008_epost.sql            e-postvarsler
+  functions/send-email-alerts/  e-postvarsler, flere filer (logikken ligger i logic.ts og run.ts)
+  tests/                   tester, se tests/README.md
 ```
 
 ## Sette opp fra bunnen
@@ -69,6 +72,42 @@ supabase/
 9. **E-post:** Resend-domene med DNS-oppføringene de oppgir, og Custom SMTP i Supabase (`smtp.resend.com`, port 465, bruker `resend`). E-postmalene ligger i Supabase under Authentication → Emails → Templates og lenker til `login.html?token_hash=…`.
 
 Ingen hemmeligheter skal noen gang ligge i dette repoet.
+
+## E-postvarsler
+
+Brukeren velger Telegram, e-post eller begge på «Mine ruter». `check-trips`, `check-hjemferd` og Telegram-varslene er urørt: `send-email-alerts` leser `trips` som `check-trips` allerede fyller ut, og har sin egen oversikt over hva som er sendt (`email_sent`).
+
+**Adressen må bekreftes.** Registreringen krever ikke bekreftet e-post. Derfor får brukeren en kode på e-post når han slår på e-postvarsler, og vi sender bare til adressen koden gikk til. Endres adressen på kontoen, stopper e-posten til den nye er bekreftet.
+
+**Tak.** Resend gir 100 e-poster i døgnet på gratisplanen, og de deles med «Glemt passordet?».
+
+| Hva | Tak i døgnet | Står i |
+|---|---|---|
+| Varsler, alle brukere | 70 | `MAX_ALERTS_PER_DAY` i `run.ts` |
+| Varsler, per bruker | 10, og høyst én hver halvtime | `run.ts` |
+| Koder, alle brukere | 15 | `create_email_code` i `008_epost.sql` |
+| Koder, per bruker | 5 | `create_email_code` i `008_epost.sql` |
+
+Biler som ikke får plass, kommer i neste e-post hvis de fortsatt er ledige. Når 70 er nådd, eller Resend avviser nøkkelen, får eieren beskjed på Telegram (høyst én gang i døgnet).
+
+**Slå på (gjør dette før nettsiden går live):**
+1. Kjør `supabase/008_epost.sql`.
+2. I Resend: lag en API-nøkkel (bare sending, begrenset til domenet).
+3. Edge Functions → Secrets:
+   - `RESEND_API_KEY`
+   - `EMAIL_FROM`, for eksempel `Sivert skal hjem <varsler@sivertskalhjem.no>`
+   - `EMAIL_REPLY_TO` (valgfri)
+   - `EMAIL_ALERTS_ENABLED` = `true` (legg denne inn sist)
+4. Opprett funksjonen `send-email-alerts` med **alle filene** i `supabase/functions/send-email-alerts/`, og slå av JWT-verifisering. Med CLI: `supabase functions deploy send-email-alerts --no-verify-jwt`.
+5. Prøv den: kjør Hertz-sjekken-eksempelet under med `send-email-alerts`, og se svaret med `net._http_response`. Svaret viser aldri nøkler eller e-postadresser.
+
+Er `008_epost.sql` ikke kjørt, vises bare Telegram på nettsiden.
+
+**Slå av:** sett `EMAIL_ALERTS_ENABLED` til `false`. Hvordan alt fjernes står nederst i `008_epost.sql`.
+
+**Hvis noe er galt, sender den ingenting og sier fra:** manglende secrets, utdatert bil-liste, feil nøkkel hos Resend eller feil ved lagring gir HTTP 500 med forklaring. En bil regnes som sendt først når Resend har bekreftet.
+
+«Send varsel når en ny bil dukker opp» og stille timer gjelder både Telegram og e-post. Daglig oversikt og tips fra hjemferd.no sendes bare på Telegram.
 
 ## Nyttig i SQL Editor
 
