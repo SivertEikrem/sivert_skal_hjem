@@ -40,7 +40,8 @@ const map = createRouteMap($("map-fig"), {
     return;
   }
 
-  $("cities").append(...cityData.cities.map((c) => el("option", { value: pen(c) })));
+  const cityNames = cityData.cities.map(pen);
+  ["from", "to", "tip-city"].forEach((id) => citySuggest($(id), cityNames));
   $("date-from").min = todayOslo();
   $("date-to").min = todayOslo();
   renderTelegram();
@@ -54,6 +55,86 @@ const map = createRouteMap($("map-fig"), {
   // Hold turene oppdatert
   setInterval(refreshTrips, 3 * 60 * 1000);
 })();
+
+// ------------------------------------------------------------ byforslag
+
+// Egen forslagsliste i stedet for nettleserens <datalist>: Safari skiller mellom
+// store og små æ, ø og å, så «ålesund» ga ingen treff på «Ålesund».
+function citySuggest(input, names) {
+  const listId = `${input.id}-forslag`;
+  const list = el("ul", { class: "suggest", id: listId, role: "listbox", "aria-label": "Byer", hidden: true });
+  let active = -1;
+
+  input.removeAttribute("list");
+  for (const [k, v] of Object.entries({
+    role: "combobox",
+    "aria-autocomplete": "list",
+    "aria-controls": listId,
+    "aria-expanded": "false",
+    autocorrect: "off",
+    spellcheck: "false",
+  })) {
+    input.setAttribute(k, v);
+  }
+  input.after(list);
+
+  const close = () => {
+    list.hidden = true;
+    active = -1;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+  };
+
+  const choose = (name) => {
+    input.value = name;
+    close();
+  };
+
+  const open = () => {
+    const q = input.value.trim().toLowerCase();
+    const starts = names.filter((n) => n.toLowerCase().startsWith(q));
+    const contains = names.filter((n) => !starts.includes(n) && n.toLowerCase().includes(q));
+    const hits = [...starts, ...contains];
+    if (!hits.length) return close();
+    active = -1;
+    input.removeAttribute("aria-activedescendant");
+    list.replaceChildren(
+      ...hits.map((n, i) =>
+        el("li", { id: `${listId}-${i}`, role: "option", "aria-selected": "false", onclick: () => choose(n) }, n),
+      ),
+    );
+    list.hidden = false;
+    list.scrollTop = 0;
+    input.setAttribute("aria-expanded", "true");
+  };
+
+  const move = (step) => {
+    const items = [...list.children];
+    active = active < 0 && step < 0 ? items.length - 1 : (active + step + items.length) % items.length;
+    items.forEach((li, i) => li.setAttribute("aria-selected", String(i === active)));
+    items[active].scrollIntoView({ block: "nearest" });
+    input.setAttribute("aria-activedescendant", items[active].id);
+  };
+
+  input.addEventListener("input", open);
+  input.addEventListener("click", open);
+  input.addEventListener("blur", close);
+  input.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (list.hidden) open();
+      if (!list.hidden) move(e.key === "ArrowDown" ? 1 : -1);
+    } else if (e.key === "Enter" && active >= 0) {
+      e.preventDefault();
+      choose(list.children[active].textContent);
+    } else if (e.key === "Enter" || e.key === "Escape") {
+      close();
+    }
+  });
+  // Behold fokus i feltet når man trykker i listen, ellers lukkes den før valget registreres
+  list.addEventListener("mousedown", (e) => e.preventDefault());
+}
 
 $("logout").addEventListener("click", async () => {
   await sb.auth.signOut();
